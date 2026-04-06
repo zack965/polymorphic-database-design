@@ -143,44 +143,82 @@ class Comment extends Model
 
 ### Step 3: Writing the Controllers
 
-**Adding a comment to a Post:**
+There are two controllers: `PostController` for listing posts, and `CommentController` for comment creation and parent resolution.
+
+#### PostController
 
 ```php
-public function addCommentToPost(Request $request, $postId)
+class PostController extends Controller
 {
-    $request->validate([
-        'content' => 'required|string',
-    ]);
+    public function getAllPostsWithoutComments()
+    {
+        return response()->json(
+            Post::all()
+        );
+    }
 
-    $post = Post::findOrFail($postId);
-
-    $comment = $post->comments()->create([
-        'body' => $request->content,
-    ]);
-
-    return response()->json([
-        'message' => 'Comment added successfully',
-        'data' => $comment,
-    ], 201);
+    public function getAllPostsWithComments()
+    {
+        return response()->json(
+            Post::with('comments')->get()
+        );
+    }
 }
 ```
 
-Notice `$post->comments()->create(...)`. You're calling `create` through the relationship, so Laravel automatically sets `commentable_type = 'App\Models\Post'` and `commentable_id = $post->id`. You never write those values yourself.
+`getAllPostsWithoutComments` is a plain collection endpoint — useful when the consumer only needs post metadata and will request comments separately.
 
-**Resolving a comment's parent:**
+`getAllPostsWithComments` uses `Post::with('comments')`, which eager-loads all comments in a second query and maps them onto each post. Without `with()`, accessing `$post->comments` inside a loop would fire one query per post — the classic N+1 problem. Eager loading collapses that into two queries regardless of how many posts exist.
+
+#### CommentController
 
 ```php
-public function getParentOfComment(Comment $comment)
+class CommentController extends Controller
 {
-    $comment->load('commentable');
+    public function addCommentToPost(Request $request, $postId)
+    {
+        $request->validate([
+            'content' => 'required|string',
+        ]);
 
-    return response()->json([
-        'comment' => $comment,
-    ]);
+        $post = Post::findOrFail($postId);
+
+        $comment = $post->comments()->create([
+            'body' => $request->content,
+        ]);
+
+        return response()->json([
+            'message' => 'Comment added successfully',
+            'data' => $comment,
+        ], 201);
+    }
+
+    public function getParentOfComment(Comment $comment)
+    {
+        $comment->load('commentable');
+
+        return response()->json([
+            'comment' => $comment,
+        ]);
+    }
 }
 ```
 
-`$comment->load('commentable')` eager-loads the parent. When the response is serialized, the `commentable` key contains the full Post (or Course, or Ticket) object. The caller doesn't need to know which type it is — the data speaks for itself.
+**`addCommentToPost`** has three distinct responsibilities:
+
+1. **Validation** — ensures `content` is present and a string before touching the database.
+2. **Parent lookup** — `Post::findOrFail($postId)` throws a 404 automatically if the post doesn't exist, no manual check needed.
+3. **Relationship-scoped create** — `$post->comments()->create(...)` is the key line. By calling `create` *through the relationship*, Laravel automatically writes `commentable_type = 'App\Models\Post'` and `commentable_id = $post->id` into the new row. You only pass the data that belongs to the comment itself (`body`). The polymorphic columns are handled entirely by Eloquent.
+
+The response returns `201 Created` with the newly created comment object.
+
+**`getParentOfComment`** demonstrates polymorphic resolution in reverse:
+
+1. **Route model binding** — Laravel resolves `Comment $comment` automatically from the route parameter, no manual `find()` needed.
+2. **Lazy eager loading** — `$comment->load('commentable')` fires a single additional query to fetch the parent. Laravel reads `commentable_type`, maps it to the correct model class, then queries that table using `commentable_id`.
+3. **Dynamic return type** — the loaded `commentable` property will be a `Post`, `Course`, or `Ticket` instance depending on what type the comment belongs to. The serialized JSON reflects the full parent object under the `commentable` key.
+
+The caller never needs to know which type it is receiving — the data carries that information.
 
 ---
 

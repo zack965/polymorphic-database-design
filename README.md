@@ -99,6 +99,73 @@ public function commentable()
 }
 ```
 
+## Controllers
+
+### PostController
+
+Handles listing posts, with or without their associated comments.
+
+```php
+class PostController extends Controller
+{
+    public function getAllPostsWithoutComments()
+    {
+        return response()->json(
+            Post::all()
+        );
+    }
+
+    public function getAllPostsWithComments()
+    {
+        return response()->json(
+            Post::with('comments')->get()
+        );
+    }
+}
+```
+
+- `getAllPostsWithoutComments` — returns a flat list of all posts with no relationship data loaded.
+- `getAllPostsWithComments` — eager-loads comments via `Post::with('comments')`, avoiding N+1 queries.
+
+### CommentController
+
+Handles creating comments on a post and resolving a comment's polymorphic parent.
+
+```php
+class CommentController extends Controller
+{
+    public function addCommentToPost(Request $request, $postId)
+    {
+        $request->validate([
+            'content' => 'required|string',
+        ]);
+
+        $post = Post::findOrFail($postId);
+
+        $comment = $post->comments()->create([
+            'body' => $request->content,
+        ]);
+
+        return response()->json([
+            'message' => 'Comment added successfully',
+            'data' => $comment,
+        ], 201);
+    }
+
+    public function getParentOfComment(Comment $comment)
+    {
+        $comment->load('commentable');
+
+        return response()->json([
+            'comment' => $comment,
+        ]);
+    }
+}
+```
+
+- `addCommentToPost` — validates the request, finds the post, then calls `$post->comments()->create(...)`. Creating through the relationship automatically sets `commentable_type` and `commentable_id` — you never write those values manually.
+- `getParentOfComment` — uses route model binding to resolve the `Comment`, then lazy-eager-loads its `commentable`. The response includes the full parent object (Post, Course, or Ticket) nested under the `commentable` key.
+
 ## API Endpoints
 
 | Method | URL | Description |
