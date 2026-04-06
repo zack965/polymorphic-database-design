@@ -392,17 +392,6 @@ curl http://localhost:8000/api/posts/1/comment-parent
 
 ---
 
-## Extending the Pattern
-
-The real power shows when you add a new commentable type. Want Video comments?
-
-1. Create the `videos` migration and model (5 minutes)
-2. Add `morphMany` to `Video` — one line
-3. Done
-
-No new comments table. No new comment controller. No migration changes to `comments`. The existing system absorbs the new type automatically.
-
----
 
 ## Summary
 
